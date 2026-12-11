@@ -51,7 +51,9 @@
 };
 
 &trackball_listener {
-    // Enter MOUSE on trackball movement long timeout so it won't auto-exit quickly
+    // Enter MOUSE on trackball movement. The long timeout is intentional:
+    // AML is exited explicitly (position 48 / to BASE), so mouse
+    // operation can resume without moving the cursor first.
 
     input-processors = <
                          &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
@@ -83,6 +85,19 @@
     input-processors = <
                          &aml_temp_layer MOUSE 100000
     >;
+};
+
+/ {
+    combos {
+        compatible = "zmk,combos";
+
+        combo_caps_word {
+            timeout-ms = <50>;
+            key-positions = <36 45>; // F + J
+            bindings = <&caps_word>;
+            layers = <BASE>;
+        };
+    };
 };
 
 / {
@@ -128,8 +143,8 @@
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
             flavor = "tap-unless-interrupted";
-            tapping-term-ms = <500>;
-            quick-tap-ms = <500>;
+            tapping-term-ms = <350>;
+            quick-tap-ms = <200>;
             bindings = <&kp>, <&kp>;
 
             display-name = "SandS";
@@ -182,7 +197,7 @@
             compatible = "zmk,behavior-tap-dance";
             #binding-cells = <0>;
             tapping-term-ms = <200>;
-            bindings = <&kp SQT>, <&tog_ls_on>;
+            bindings = <&kp SQT>, <&tog_ls_on>, <&tog_ls_off>;
 
             label = "TD2";
         };
@@ -249,10 +264,10 @@
             display-name = "Raise";
             sensor-bindings = <&inc_dec_kp C_BRI_UP C_BRI_DEC>;
             bindings = <
-&trans  &none  &none  &none      &none      &none                              &trans  &trans  &trans  &trans               &none     &none     &none     &none      &none  &none
-&trans  &none  &none  &none      &none      &none                              &trans  &trans  &trans  &trans               &none     &none     &none     &none      &none  &none
-&trans  &none  &none  &mkp RCLK  &mkp LCLK  &msc SCRL_UP    &msc SCRL_LEFT     &trans  &trans  &trans  &trans    &kp PG_UP  &kp HOME  &none     &kp UP    &none      &none  &none
-&trans  &none  &none  &mkp MB4   &mkp MB5   &msc SCRL_DOWN  &msc SCRL_RIGHT    &trans  &trans  &trans  &trans    &kp PG_DN  &kp END   &kp LEFT  &kp DOWN  &kp RIGHT  &none  &none
+&trans  &kp EXCL   &kp AT     &kp HASH   &kp DLLR   &kp PRCNT                          &trans  &trans  &trans  &trans               &kp CARET  &kp AMPS  &kp ASTRK  &kp LPAR  &kp RPAR  &trans
+&trans  &kp GRAVE  &kp TILDE  &kp PIPE   &kp BSLH   &kp UNDERSCORE                     &trans  &trans  &trans  &trans               &kp LBKT   &kp RBKT  &kp LBRC   &kp RBRC  &kp PLUS  &trans
+&trans  &kp SQT    &kp DQT    &kp COLON  &kp LT     &kp GT     &trans                  &trans  &trans  &trans  &trans    &kp PG_UP  &kp HOME  &none     &kp UP    &none      &kp LG(V)  &kp LG(LS(S))
+&trans  &kp LG(LEFT)  &kp LG(RIGHT)  &mkp MB4   &mkp MB5   &msc SCRL_DOWN  &msc SCRL_RIGHT    &trans  &trans  &trans  &trans    &kp PG_DN  &kp END   &kp LEFT  &kp DOWN  &kp RIGHT  &kp LG(D)  &none
 &trans  &none         &trans     &trans     &trans          &trans                                               &trans     &kp DEL                                         &to BASE
             >;
         };
