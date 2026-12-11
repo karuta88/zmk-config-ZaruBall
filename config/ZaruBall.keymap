@@ -143,6 +143,10 @@
             label = "LAYOUT_SHIFT_KEY_PRESS";
         };
 
+        // Home-row Shift, currently unused on purpose. Kept for possible
+        // future use; before enabling, fix hold-trigger-key-positions to
+        // list opposite-hand key positions (see improvement plan).
+
         hm_shift_l: hm_shift_l {
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
