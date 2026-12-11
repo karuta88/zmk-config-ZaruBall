@@ -113,6 +113,15 @@
 
 / {
     behaviors {
+        // soft_off: 2秒長押しで電源OFF（誤爆防止）。既定の &soft_off は
+        // split-peripheral-off-on-press 付きで押した瞬間に左手が落ちるため、
+        // それを外した専用定義を使う。復帰は左右それぞれリセットボタン1回。
+        soft_off_hold: soft_off_hold {
+            compatible = "zmk,behavior-soft-off";
+            #binding-cells = <0>;
+            hold-time-ms = <2000>;
+        };
+
         // スクロール用のbehaviorの設定
 
         scroll_down_up: behavior_sensor_rotate_mouse_wheel_down_up {
@@ -277,7 +286,7 @@
             sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN>;
             bindings = <
 &trans  &bt BT_SEL 0  &bt BT_SEL 1  &bt BT_SEL 2  &bt BT_SEL 3  &bt BT_SEL 4            &trans  &trans  &trans  &trans              &bt BT_CLR_ALL  &none  &none  &none  &none  &none
-&trans  &none         &none         &none         &none         &none                   &trans  &trans  &trans  &trans              &bt BT_CLR      &none  &none  &none  &none  &none
+&trans  &bootloader   &sys_reset    &soft_off_hold &none        &none                   &trans  &trans  &trans  &trans              &bt BT_CLR      &none  &soft_off_hold &sys_reset &bootloader &none
 &trans  &none         &none         &none         &none         &none         &none     &trans  &trans  &trans  &trans    &ind_bat  &out OUT_TOG    &none  &none  &none  &none  &none
 &trans  &none         &none         &none         &none         &none         &none     &trans  &trans  &trans  &trans    &ind_con  &studio_unlock  &none  &none  &none  &none  &none
 &trans  &kp C_MUTE                  &trans        &trans        &trans        &trans                                      &trans    &kp DEL                                     &to BASE
