@@ -147,6 +147,8 @@
     kscan0: kscan0 {
         compatible = "zmk,kscan-gpio-charlieplex";
         wakeup-source;
+        debounce-press-ms = <1>;
+        debounce-release-ms = <8>;
     };
 };
 
