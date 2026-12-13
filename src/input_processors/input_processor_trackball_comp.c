@@ -14,8 +14,8 @@
  * 2. Diagonal correction: when the previous report was Y-dominant, a
  *    fraction of that Y is subtracted from X to straighten the drift.
  *    Flip DIAG_CORRECTION_SIGN if the drift gets worse instead.
- * 3. Smoothing: each axis passes through a (1,2,1)/4 weighted average
- *    of the last three reports (remainder carried) so stick-slip bursts
+ * 3. Smoothing: each axis passes through a (1,4,6,4,1)/16 weighted
+ *    average of the last five reports (remainder carried) so stick-slip bursts
  *    and dropouts at constant speed even out. Total movement is
  *    conserved; the cost is roughly one report of lag.
  * 4. Per-report cap with carry-over: a single report is capped at
@@ -72,8 +72,12 @@ struct trackball_comp_state {
     int32_t carry_y;
     int32_t prev_x;
     int32_t prev2_x;
+    int32_t prev3_x;
+    int32_t prev4_x;
     int32_t prev_y;
     int32_t prev2_y;
+    int32_t prev3_y;
+    int32_t prev4_y;
     int32_t smooth_rem_x;
     int32_t smooth_rem_y;
     int64_t last_x_time;
@@ -116,8 +120,8 @@ static int32_t apply_y_gain(struct trackball_comp_state *comp, int32_t y, bool s
     return result;
 }
 
-static int32_t smooth(int32_t value, int32_t *prev, int32_t *prev2, int32_t *remainder,
-                      int64_t *last_time) {
+static int32_t smooth(int32_t value, int32_t *prev, int32_t *prev2, int32_t *prev3,
+                      int32_t *prev4, int32_t *remainder, int64_t *last_time) {
     int64_t now = k_uptime_get();
     int32_t result;
     if (now - *last_time > 24) {
@@ -125,11 +129,15 @@ static int32_t smooth(int32_t value, int32_t *prev, int32_t *prev2, int32_t *rem
         result = value;
         *prev = value;
         *prev2 = value;
+        *prev3 = value;
+        *prev4 = value;
         *remainder = 0;
     } else {
-        int32_t sum = value + 2 * *prev + *prev2 + *remainder;
-        result = sum / 4;
-        *remainder = sum - result * 4;
+        int32_t sum = value + 4 * *prev + 6 * *prev2 + 4 * *prev3 + *prev4 + *remainder;
+        result = sum / 16;
+        *remainder = sum - result * 16;
+        *prev4 = *prev3;
+        *prev3 = *prev2;
         *prev2 = *prev;
         *prev = value;
     }
@@ -153,14 +161,16 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
         if (!scroll_mode && abs(comp->last_y) > abs(x)) {
             x -= DIAG_CORRECTION_SIGN * comp->last_y * DIAG_NUM / DIAG_DEN;
         }
-        int32_t smoothed_x = smooth(x, &comp->prev_x, &comp->prev2_x, &comp->smooth_rem_x, &comp->last_x_time);
+        int32_t smoothed_x = smooth(x, &comp->prev_x, &comp->prev2_x, &comp->prev3_x, &comp->prev4_x,
+                   &comp->smooth_rem_x, &comp->last_x_time);
         event->value = scroll_mode ? smoothed_x : clamp_report(smoothed_x, &comp->carry_x);
         break;
     }
     case INPUT_REL_Y: {
         int32_t y = apply_y_gain(comp, event->value, scroll_mode);
         comp->last_y = y;
-        int32_t smoothed_y = smooth(y, &comp->prev_y, &comp->prev2_y, &comp->smooth_rem_y, &comp->last_y_time);
+        int32_t smoothed_y = smooth(y, &comp->prev_y, &comp->prev2_y, &comp->prev3_y, &comp->prev4_y,
+                   &comp->smooth_rem_y, &comp->last_y_time);
         event->value = scroll_mode ? smoothed_y : clamp_report(smoothed_y, &comp->carry_y);
         break;
     }
