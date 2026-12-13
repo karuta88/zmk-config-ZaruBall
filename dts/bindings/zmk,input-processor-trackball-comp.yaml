@@ -1,0 +1,5 @@
+description: Trackball compensation (vertical gain curve, diagonal correction, report cap)
+
+compatible: "zmk,input-processor-trackball-comp"
+
+include: ip_two_param.yaml

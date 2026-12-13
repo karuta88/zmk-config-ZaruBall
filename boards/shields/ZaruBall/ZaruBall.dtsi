@@ -208,7 +208,11 @@
         reg = <0>;
         spi-max-frequency = <2000000>;
         irq-gpios = <&gpio1 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
-        cpi = <1100>;
+        // CPI 2000 with an 11/20 scaler in the keymap keeps the same
+        // cursor speed as CPI 1100 while giving finer counts per report,
+        // which reduces visible stepping at slow speeds. Vertical
+        // weakness from the cover is compensated by trackball_comp.
+        cpi = <2000>;
         evt-type = <INPUT_EV_REL>;
         x-input-code = <INPUT_REL_X>;
         y-input-code = <INPUT_REL_Y>;

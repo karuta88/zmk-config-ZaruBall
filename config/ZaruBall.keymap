@@ -47,14 +47,23 @@
             compatible = "zmk,input-processor-scroll-axis-lock-mapper";
             #input-processor-cells = <0>;
         };
+
+        trackball_comp: trackball_comp {
+            compatible = "zmk,input-processor-trackball-comp";
+            #input-processor-cells = <2>;
+        };
     };
 };
 
 &trackball_listener {
-    // Enter MOUSE on trackball movement long timeout so it won't auto-exit quickly
+    // Enter MOUSE on trackball movement. The long timeout is intentional:
+    // AML is exited explicitly (position 48 / to BASE), so mouse
+    // operation can resume without moving the cursor first.
 
     input-processors = <
                          &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
+                         &zip_xy_scaler 11 20
+                         &trackball_comp 0 0
                          &aml_temp_layer MOUSE 100000
     >;
 
@@ -65,7 +74,8 @@
         layers = <SCROLL>;
         input-processors = <
                             &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_X_INVERT)
-                            &zip_xy_scaler 1 14
+                            &zip_xy_scaler 1 33
+                            &trackball_comp 1 0
                             &zip_scroll_axis_lock_mapper
         >;
     };
@@ -74,7 +84,7 @@
         layers = <SNIPE>;
         input-processors = <
                             &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
-                            &zip_xy_scaler 1 6
+                            &zip_xy_scaler 1 11
         >;
     };
 };
@@ -83,6 +93,19 @@
     input-processors = <
                          &aml_temp_layer MOUSE 100000
     >;
+};
+
+/ {
+    combos {
+        compatible = "zmk,combos";
+
+        combo_caps_word {
+            timeout-ms = <50>;
+            key-positions = <36 45>; // F + J
+            bindings = <&caps_word>;
+            layers = <BASE>;
+        };
+    };
 };
 
 / {
@@ -98,6 +121,15 @@
 
 / {
     behaviors {
+        // soft_off: 2秒長押しで電源OFF（誤爆防止）。既定の &soft_off は
+        // split-peripheral-off-on-press 付きで押した瞬間に左手が落ちるため、
+        // それを外した専用定義を使う。復帰は左右それぞれリセットボタン1回。
+        soft_off_hold: soft_off_hold {
+            compatible = "zmk,behavior-soft-off";
+            #binding-cells = <0>;
+            hold-time-ms = <2000>;
+        };
+
         // スクロール用のbehaviorの設定
 
         scroll_down_up: behavior_sensor_rotate_mouse_wheel_down_up {
@@ -128,8 +160,8 @@
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
             flavor = "tap-unless-interrupted";
-            tapping-term-ms = <500>;
-            quick-tap-ms = <500>;
+            tapping-term-ms = <350>;
+            quick-tap-ms = <200>;
             bindings = <&kp>, <&kp>;
 
             display-name = "SandS";
@@ -182,7 +214,7 @@
             compatible = "zmk,behavior-tap-dance";
             #binding-cells = <0>;
             tapping-term-ms = <200>;
-            bindings = <&kp SQT>, <&tog_ls_on>;
+            bindings = <&kp SQT>, <&tog_ls_on>, <&tog_ls_off>;
 
             label = "TD2";
         };
@@ -249,10 +281,10 @@
             display-name = "Raise";
             sensor-bindings = <&inc_dec_kp C_BRI_UP C_BRI_DEC>;
             bindings = <
-&trans  &none  &none  &none      &none      &none                              &trans  &trans  &trans  &trans               &none     &none     &none     &none      &none  &none
-&trans  &none  &none  &none      &none      &none                              &trans  &trans  &trans  &trans               &none     &none     &none     &none      &none  &none
-&trans  &none  &none  &mkp RCLK  &mkp LCLK  &msc SCRL_UP    &msc SCRL_LEFT     &trans  &trans  &trans  &trans    &kp PG_UP  &kp HOME  &none     &kp UP    &none      &none  &none
-&trans  &none  &none  &mkp MB4   &mkp MB5   &msc SCRL_DOWN  &msc SCRL_RIGHT    &trans  &trans  &trans  &trans    &kp PG_DN  &kp END   &kp LEFT  &kp DOWN  &kp RIGHT  &none  &none
+&trans  &kp EXCL   &kp AT     &kp HASH   &kp DLLR   &kp PRCNT                          &trans  &trans  &trans  &trans               &kp CARET  &kp AMPS  &kp ASTRK  &kp LPAR  &kp RPAR  &trans
+&trans  &kp GRAVE  &kp TILDE  &kp PIPE   &kp BSLH   &kp UNDERSCORE                     &trans  &trans  &trans  &trans               &kp LBKT   &kp RBKT  &kp LBRC   &kp RBRC  &kp PLUS  &trans
+&trans  &kp SQT    &kp DQT    &kp COLON  &kp LT     &kp GT     &trans                  &trans  &trans  &trans  &trans    &kp PG_UP  &kp HOME  &none     &kp UP    &none      &kp LG(V)  &kp LG(LS(S))
+&trans  &kp LG(LEFT)  &kp LG(RIGHT)  &mkp MB4   &mkp MB5   &msc SCRL_DOWN  &msc SCRL_RIGHT    &trans  &trans  &trans  &trans    &kp PG_DN  &kp END   &kp LEFT  &kp DOWN  &kp RIGHT  &kp LG(D)  &none
 &trans  &none         &trans     &trans     &trans          &trans                                               &trans     &kp DEL                                         &to BASE
             >;
         };
@@ -262,7 +294,7 @@
             sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN>;
             bindings = <
 &trans  &bt BT_SEL 0  &bt BT_SEL 1  &bt BT_SEL 2  &bt BT_SEL 3  &bt BT_SEL 4            &trans  &trans  &trans  &trans              &bt BT_CLR_ALL  &none  &none  &none  &none  &none
-&trans  &none         &none         &none         &none         &none                   &trans  &trans  &trans  &trans              &bt BT_CLR      &none  &none  &none  &none  &none
+&trans  &bootloader   &sys_reset    &soft_off_hold &none        &none                   &trans  &trans  &trans  &trans              &bt BT_CLR      &none  &soft_off_hold &sys_reset &bootloader &none
 &trans  &none         &none         &none         &none         &none         &none     &trans  &trans  &trans  &trans    &ind_bat  &out OUT_TOG    &none  &none  &none  &none  &none
 &trans  &none         &none         &none         &none         &none         &none     &trans  &trans  &trans  &trans    &ind_con  &studio_unlock  &none  &none  &none  &none  &none
 &trans  &kp C_MUTE                  &trans        &trans        &trans        &trans                                      &trans    &kp DEL                                     &to BASE
