@@ -62,6 +62,7 @@
 
     input-processors = <
                          &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
+                         &zip_xy_scaler 11 16
                          &trackball_comp 0 0
                          &aml_temp_layer MOUSE 100000
     >;
@@ -73,7 +74,7 @@
         layers = <SCROLL>;
         input-processors = <
                             &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_X_INVERT)
-                            &zip_xy_scaler 1 14
+                            &zip_xy_scaler 1 20
                             &trackball_comp 1 0
                             &zip_scroll_axis_lock_mapper
         >;
@@ -83,7 +84,7 @@
         layers = <SNIPE>;
         input-processors = <
                             &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
-                            &zip_xy_scaler 1 6
+                            &zip_xy_scaler 1 9
         >;
     };
 };
