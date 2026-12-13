@@ -50,7 +50,7 @@
 
         trackball_comp: trackball_comp {
             compatible = "zmk,input-processor-trackball-comp";
-            #input-processor-cells = <0>;
+            #input-processor-cells = <2>;
         };
     };
 };
@@ -62,7 +62,7 @@
 
     input-processors = <
                          &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
-                         &trackball_comp
+                         &trackball_comp 0 0
                          &aml_temp_layer MOUSE 100000
     >;
 
@@ -74,6 +74,7 @@
         input-processors = <
                             &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_X_INVERT)
                             &zip_xy_scaler 1 14
+                            &trackball_comp 1 0
                             &zip_scroll_axis_lock_mapper
         >;
     };

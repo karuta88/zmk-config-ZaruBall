@@ -14,14 +14,18 @@
  * 2. Diagonal correction: when the previous report was Y-dominant, a
  *    fraction of that Y is subtracted from X to straighten the drift.
  *    Flip DIAG_CORRECTION_SIGN if the drift gets worse instead.
- * 3. Smoothing: each axis passes through a one-pole low-pass
- *    (state += (value - state) / SMOOTH_DIV) so stick-slip bursts and
- *    dropouts at constant speed even out. Total movement is conserved;
- *    the cost is roughly one report of lag and a short tail on stop.
+ * 3. Smoothing: each axis is averaged with the previous report
+ *    (remainder carried) so stick-slip bursts and dropouts at constant
+ *    speed even out. Total movement is conserved; the cost is roughly
+ *    one report of lag.
  * 4. Per-report cap with carry-over: a single report is capped at
  *    REPORT_CAP counts per axis and the excess is added to the next
  *    report instead of being truncated downstream, which evens out
  *    large flicks. Counts the sensor itself drops cannot be recovered.
+ *
+ * Scroll mode (param1 = 1, placed before the scroll mapper): constant
+ * vertical gain plus smoothing only. No diagonal correction (that would
+ * fight the axis lock) and no report cap (wheel units are small).
  *
  * Tuning constants are grouped at the top on purpose: adjust, rebuild,
  * compare.
@@ -55,25 +59,25 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define DIAG_DEN 8
 #define DIAG_CORRECTION_SIGN 1
 
-/* Smoothing divisor: 2 = halfway to each new value per report.
- * Larger is smoother but laggier; 1 disables smoothing. */
-#define SMOOTH_DIV 2
-
 /* Per-report cap per axis; excess carries into the next report. */
 #define REPORT_CAP 60
+
+/* Scroll mode vertical gain. */
+#define SCROLL_Y_GAIN_X256 384 /* 1.5x */
 
 struct trackball_comp_state {
     int32_t last_y;
     int32_t y_remainder; /* fixed point, 1/256 count */
     int32_t carry_x;
     int32_t carry_y;
-    int32_t smooth_x; /* fixed point, 1/256 count */
-    int32_t smooth_y;
+    int32_t prev_x;
+    int32_t prev_y;
+    int32_t smooth_rem_x;
+    int32_t smooth_rem_y;
     int64_t last_x_time;
     int64_t last_y_time;
 };
 
-static struct trackball_comp_state comp_state;
 
 static int32_t clamp_report(int32_t value, int32_t *carry) {
     value += *carry;
@@ -89,11 +93,13 @@ static int32_t clamp_report(int32_t value, int32_t *carry) {
     return value;
 }
 
-static int32_t apply_y_gain(int32_t y) {
+static int32_t apply_y_gain(struct trackball_comp_state *comp, int32_t y, bool scroll_mode) {
     int32_t magnitude = abs(y);
     int32_t gain_x256;
 
-    if (magnitude <= Y_GAIN_START) {
+    if (scroll_mode) {
+        gain_x256 = SCROLL_Y_GAIN_X256;
+    } else if (magnitude <= Y_GAIN_START) {
         gain_x256 = Y_GAIN_MIN_X256;
     } else if (magnitude >= Y_GAIN_FULL) {
         gain_x256 = Y_GAIN_MAX_X256;
@@ -102,22 +108,27 @@ static int32_t apply_y_gain(int32_t y) {
                               (Y_GAIN_FULL - Y_GAIN_START);
     }
 
-    int32_t scaled = y * gain_x256 + comp_state.y_remainder;
+    int32_t scaled = y * gain_x256 + comp->y_remainder;
     int32_t result = scaled / 256;
-    comp_state.y_remainder = scaled - result * 256;
+    comp->y_remainder = scaled - result * 256;
     return result;
 }
 
-static int32_t smooth(int32_t value, int32_t *state, int64_t *last_time) {
+static int32_t smooth(int32_t value, int32_t *prev, int32_t *remainder, int64_t *last_time) {
     int64_t now = k_uptime_get();
+    int32_t result;
     if (now - *last_time > 24) {
         /* Movement restarted after a pause: no stale state, no jump. */
-        *state = value * 256;
+        result = value;
+        *remainder = 0;
     } else {
-        *state += (value * 256 - *state) / SMOOTH_DIV;
+        int32_t sum = value + *prev + *remainder;
+        result = sum / 2;
+        *remainder = sum - result * 2;
     }
+    *prev = value;
     *last_time = now;
-    return *state / 256;
+    return result;
 }
 
 static int trackball_comp_handle_event(const struct device *dev, struct input_event *event,
@@ -127,19 +138,24 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
+    struct trackball_comp_state *comp = dev->data;
+    bool scroll_mode = param1 != 0;
+
     switch (event->code) {
     case INPUT_REL_X: {
         int32_t x = event->value;
-        if (abs(comp_state.last_y) > abs(x)) {
-            x -= DIAG_CORRECTION_SIGN * comp_state.last_y * DIAG_NUM / DIAG_DEN;
+        if (!scroll_mode && abs(comp->last_y) > abs(x)) {
+            x -= DIAG_CORRECTION_SIGN * comp->last_y * DIAG_NUM / DIAG_DEN;
         }
-        event->value = clamp_report(smooth(x, &comp_state.smooth_x, &comp_state.last_x_time), &comp_state.carry_x);
+        int32_t smoothed_x = smooth(x, &comp->prev_x, &comp->smooth_rem_x, &comp->last_x_time);
+        event->value = scroll_mode ? smoothed_x : clamp_report(smoothed_x, &comp->carry_x);
         break;
     }
     case INPUT_REL_Y: {
-        int32_t y = apply_y_gain(event->value);
-        comp_state.last_y = y;
-        event->value = clamp_report(smooth(y, &comp_state.smooth_y, &comp_state.last_y_time), &comp_state.carry_y);
+        int32_t y = apply_y_gain(comp, event->value, scroll_mode);
+        comp->last_y = y;
+        int32_t smoothed_y = smooth(y, &comp->prev_y, &comp->smooth_rem_y, &comp->last_y_time);
+        event->value = scroll_mode ? smoothed_y : clamp_report(smoothed_y, &comp->carry_y);
         break;
     }
     default:
@@ -156,7 +172,9 @@ static struct zmk_input_processor_driver_api trackball_comp_driver_api = {
 };
 
 #define TRACKBALL_COMP_INST(n)                                                                     \
-    DEVICE_DT_INST_DEFINE(n, trackball_comp_init, NULL, NULL, NULL, POST_KERNEL,                   \
-                          CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &trackball_comp_driver_api);
+    static struct trackball_comp_state trackball_comp_state_##n;                                   \
+    DEVICE_DT_INST_DEFINE(n, trackball_comp_init, NULL, &trackball_comp_state_##n, NULL,           \
+                          POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,                        \
+                          &trackball_comp_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(TRACKBALL_COMP_INST)
