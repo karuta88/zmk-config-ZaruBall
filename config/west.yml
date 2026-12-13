@@ -11,16 +11,16 @@ manifest:
   projects:
     - name: zmk
       remote: zmkfirmware
-      revision: v0.3
+      revision: edf5c0814fd3ea202e43aad2d68fd32e882a518c # v0.3
       import: app/west.yml
     - name: zmk-pmw3610-driver
       remote: badjeff
-      revision: zmk-0.3
+      revision: 5c5af40de4d8cdf55dc63c4c5907af1e52da6a95 # zmk-0.3
     - name: zmk-rgbled-widget
       remote: caksoylar
-      revision: v0.3-branch
+      revision: 8756cb7b8114069fa3c25c6f6c990f24988fceff # v0.3-branch
     - name: zmk-layout-shift
       remote: kot149
-      revision: v1
+      revision: c7f0c6b199548b542dd543e8a0bf3e2c8941780f # v1
   self:
     path: config

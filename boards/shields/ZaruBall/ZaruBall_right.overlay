@@ -10,6 +10,10 @@
 };
 
 &kscan0 {
+    // Stronger debounce on the right half: N and Backspace chatter
+    // often, and swapping the physical switches did not change it.
+    debounce-press-ms = <3>;
+    debounce-release-ms = <10>;
     gpios
         = <&xiao_d 0 GPIO_ACTIVE_HIGH>//M1
         , <&xiao_d 1 GPIO_ACTIVE_HIGH>//M2
