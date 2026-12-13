@@ -208,12 +208,10 @@
         reg = <0>;
         spi-max-frequency = <2000000>;
         irq-gpios = <&gpio1 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
-        // CPI raised 1100 -> 1650 (1.5x) and X scaled back by 2/3 in the
-        // keymap, so vertical movement is 1.5x while horizontal stays the
-        // same. The cover/support geometry makes vertical tracking weak;
-        // raising CPI keeps fine vertical steps smooth instead of
-        // amplifying Y counts after the fact.
-        cpi = <1650>;
+        // Vertical weakness from the cover/support geometry is
+        // compensated by the trackball_comp input processor instead of
+        // raising CPI, so fine movement and fast flicks stay stable.
+        cpi = <1100>;
         evt-type = <INPUT_EV_REL>;
         x-input-code = <INPUT_REL_X>;
         y-input-code = <INPUT_REL_Y>;
