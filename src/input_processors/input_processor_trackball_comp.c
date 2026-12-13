@@ -6,9 +6,11 @@
  * This processor compensates in firmware while keeping fine movement
  * untouched:
  *
- * 1. Vertical gain curve: slow Y movement passes through at 1.0x, faster
- *    Y movement is amplified up to Y_GAIN_MAX_X256/256. Fractional parts
- *    are carried in a remainder so small steps stay smooth.
+ * 1. Vertical gain curve: Y movement is amplified from
+ *    Y_GAIN_MIN_X256/256 at slow speed up to Y_GAIN_MAX_X256/256 when
+ *    fast. Slow vertical rolls lose counts to cover friction, so even
+ *    fine movement needs gain; fractional parts are carried in a
+ *    remainder so small steps stay smooth.
  * 2. Diagonal correction: when the previous report was Y-dominant, a
  *    fraction of that Y is subtracted from X to straighten the drift.
  *    Flip DIAG_CORRECTION_SIGN if the drift gets worse instead.
@@ -35,10 +37,11 @@
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
-/* Y gain: 1.0x at |y| <= Y_GAIN_START, rising linearly to
- * Y_GAIN_MAX_X256/256 at |y| >= Y_GAIN_FULL. */
+/* Y gain: Y_GAIN_MIN_X256/256 at |y| <= Y_GAIN_START, rising linearly
+ * to Y_GAIN_MAX_X256/256 at |y| >= Y_GAIN_FULL. */
 #define Y_GAIN_START 2
 #define Y_GAIN_FULL 12
+#define Y_GAIN_MIN_X256 384 /* 1.5x, also for slow/fine movement */
 #define Y_GAIN_MAX_X256 448 /* 1.75x */
 
 /* Diagonal correction: x -= last_y * DIAG_NUM / DIAG_DEN when the
@@ -78,11 +81,11 @@ static int32_t apply_y_gain(int32_t y) {
     int32_t gain_x256;
 
     if (magnitude <= Y_GAIN_START) {
-        gain_x256 = 256;
+        gain_x256 = Y_GAIN_MIN_X256;
     } else if (magnitude >= Y_GAIN_FULL) {
         gain_x256 = Y_GAIN_MAX_X256;
     } else {
-        gain_x256 = 256 + (Y_GAIN_MAX_X256 - 256) * (magnitude - Y_GAIN_START) /
+        gain_x256 = Y_GAIN_MIN_X256 + (Y_GAIN_MAX_X256 - Y_GAIN_MIN_X256) * (magnitude - Y_GAIN_START) /
                               (Y_GAIN_FULL - Y_GAIN_START);
     }
 
