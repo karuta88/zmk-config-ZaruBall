@@ -57,6 +57,7 @@
 
     input-processors = <
                          &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
+                         &zip_x_scaler 2 3
                          &aml_temp_layer MOUSE 100000
     >;
 
@@ -68,6 +69,7 @@
         input-processors = <
                             &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_X_INVERT)
                             &zip_xy_scaler 1 14
+                            &zip_x_scaler 2 3
                             &zip_scroll_axis_lock_mapper
         >;
     };
@@ -77,6 +79,7 @@
         input-processors = <
                             &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
                             &zip_xy_scaler 1 6
+                            &zip_x_scaler 2 3
         >;
     };
 };
