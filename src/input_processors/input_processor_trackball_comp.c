@@ -14,7 +14,11 @@
  * 2. Diagonal correction: when the previous report was Y-dominant, a
  *    fraction of that Y is subtracted from X to straighten the drift.
  *    Flip DIAG_CORRECTION_SIGN if the drift gets worse instead.
- * 3. Per-report cap with carry-over: a single report is capped at
+ * 3. Smoothing: each axis passes through a one-pole low-pass
+ *    (state += (value - state) / SMOOTH_DIV) so stick-slip bursts and
+ *    dropouts at constant speed even out. Total movement is conserved;
+ *    the cost is roughly one report of lag and a short tail on stop.
+ * 4. Per-report cap with carry-over: a single report is capped at
  *    REPORT_CAP counts per axis and the excess is added to the next
  *    report instead of being truncated downstream, which evens out
  *    large flicks. Counts the sensor itself drops cannot be recovered.
@@ -29,6 +33,7 @@
 #include <stdlib.h>
 
 #include <zephyr/device.h>
+#include <zephyr/kernel.h>
 #include <zephyr/input/input.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/logging/log.h>
@@ -50,6 +55,10 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define DIAG_DEN 8
 #define DIAG_CORRECTION_SIGN 1
 
+/* Smoothing divisor: 2 = halfway to each new value per report.
+ * Larger is smoother but laggier; 1 disables smoothing. */
+#define SMOOTH_DIV 2
+
 /* Per-report cap per axis; excess carries into the next report. */
 #define REPORT_CAP 60
 
@@ -58,6 +67,10 @@ struct trackball_comp_state {
     int32_t y_remainder; /* fixed point, 1/256 count */
     int32_t carry_x;
     int32_t carry_y;
+    int32_t smooth_x; /* fixed point, 1/256 count */
+    int32_t smooth_y;
+    int64_t last_x_time;
+    int64_t last_y_time;
 };
 
 static struct trackball_comp_state comp_state;
@@ -95,6 +108,18 @@ static int32_t apply_y_gain(int32_t y) {
     return result;
 }
 
+static int32_t smooth(int32_t value, int32_t *state, int64_t *last_time) {
+    int64_t now = k_uptime_get();
+    if (now - *last_time > 24) {
+        /* Movement restarted after a pause: no stale state, no jump. */
+        *state = value * 256;
+    } else {
+        *state += (value * 256 - *state) / SMOOTH_DIV;
+    }
+    *last_time = now;
+    return *state / 256;
+}
+
 static int trackball_comp_handle_event(const struct device *dev, struct input_event *event,
                                        uint32_t param1, uint32_t param2,
                                        struct zmk_input_processor_state *state) {
@@ -108,13 +133,13 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
         if (abs(comp_state.last_y) > abs(x)) {
             x -= DIAG_CORRECTION_SIGN * comp_state.last_y * DIAG_NUM / DIAG_DEN;
         }
-        event->value = clamp_report(x, &comp_state.carry_x);
+        event->value = clamp_report(smooth(x, &comp_state.smooth_x, &comp_state.last_x_time), &comp_state.carry_x);
         break;
     }
     case INPUT_REL_Y: {
         int32_t y = apply_y_gain(event->value);
         comp_state.last_y = y;
-        event->value = clamp_report(y, &comp_state.carry_y);
+        event->value = clamp_report(smooth(y, &comp_state.smooth_y, &comp_state.last_y_time), &comp_state.carry_y);
         break;
     }
     default:
