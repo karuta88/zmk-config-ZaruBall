@@ -62,6 +62,19 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 /* Per-report cap per axis; excess carries into the next report. */
 #define REPORT_CAP 60
 
+/* Dynamic-range compression curve (cursor mode): gain falls smoothly
+ * with per-report magnitude, lifting small movements a little and
+ * holding large ones back, so constant-speed rolls look even instead
+ * of alternating between creeping and jumping.
+ * ACCEL_GAIN_LOW at |v| <= ACCEL_V_LOW, 1.0x at ACCEL_V_MID,
+ * ACCEL_GAIN_HIGH at |v| >= ACCEL_V_HIGH, linear in between. */
+#define ACCEL_V_LOW 1
+#define ACCEL_V_MID 6
+#define ACCEL_V_HIGH 20
+#define ACCEL_GAIN_LOW_X256 320  /* 1.25x */
+#define ACCEL_GAIN_MID_X256 256  /* 1.0x */
+#define ACCEL_GAIN_HIGH_X256 192 /* 0.75x */
+
 /* Scroll mode vertical gain. */
 #define SCROLL_Y_GAIN_X256 320 /* 1.25x */
 
@@ -84,6 +97,8 @@ struct trackball_comp_state {
     int32_t prev6_y;
     int32_t smooth_rem_x;
     int32_t smooth_rem_y;
+    int32_t accel_rem_x;
+    int32_t accel_rem_y;
     int64_t last_x_time;
     int64_t last_y_time;
 };
@@ -155,6 +170,28 @@ static int32_t smooth(int32_t value, int32_t *prev, int32_t *prev2, int32_t *pre
     return result;
 }
 
+static int32_t apply_accel(int32_t value, int32_t *remainder) {
+    int32_t magnitude = abs(value);
+    int32_t gain_x256;
+    if (magnitude <= ACCEL_V_LOW) {
+        gain_x256 = ACCEL_GAIN_LOW_X256;
+    } else if (magnitude < ACCEL_V_MID) {
+        gain_x256 = ACCEL_GAIN_LOW_X256 +
+                    (ACCEL_GAIN_MID_X256 - ACCEL_GAIN_LOW_X256) * (magnitude - ACCEL_V_LOW) /
+                        (ACCEL_V_MID - ACCEL_V_LOW);
+    } else if (magnitude < ACCEL_V_HIGH) {
+        gain_x256 = ACCEL_GAIN_MID_X256 +
+                    (ACCEL_GAIN_HIGH_X256 - ACCEL_GAIN_MID_X256) * (magnitude - ACCEL_V_MID) /
+                        (ACCEL_V_HIGH - ACCEL_V_MID);
+    } else {
+        gain_x256 = ACCEL_GAIN_HIGH_X256;
+    }
+    int32_t scaled = value * gain_x256 + *remainder;
+    int32_t result = scaled / 256;
+    *remainder = scaled - result * 256;
+    return result;
+}
+
 static int trackball_comp_handle_event(const struct device *dev, struct input_event *event,
                                        uint32_t param1, uint32_t param2,
                                        struct zmk_input_processor_state *state) {
@@ -173,7 +210,9 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
         }
         int32_t smoothed_x = smooth(x, &comp->prev_x, &comp->prev2_x, &comp->prev3_x, &comp->prev4_x, &comp->prev5_x, &comp->prev6_x,
                    &comp->smooth_rem_x, &comp->last_x_time);
-        event->value = scroll_mode ? smoothed_x : clamp_report(smoothed_x, &comp->carry_x);
+        event->value = scroll_mode ? smoothed_x
+                                   : clamp_report(apply_accel(smoothed_x, &comp->accel_rem_x),
+                                                  &comp->carry_x);
         break;
     }
     case INPUT_REL_Y: {
@@ -181,7 +220,9 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
         comp->last_y = y;
         int32_t smoothed_y = smooth(y, &comp->prev_y, &comp->prev2_y, &comp->prev3_y, &comp->prev4_y, &comp->prev5_y, &comp->prev6_y,
                    &comp->smooth_rem_y, &comp->last_y_time);
-        event->value = scroll_mode ? smoothed_y : clamp_report(smoothed_y, &comp->carry_y);
+        event->value = scroll_mode ? smoothed_y
+                                   : clamp_report(apply_accel(smoothed_y, &comp->accel_rem_y),
+                                                  &comp->carry_y);
         break;
     }
     default:
