@@ -50,8 +50,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  * to Y_GAIN_MAX_X256/256 at |y| >= Y_GAIN_FULL. */
 #define Y_GAIN_START 2
 #define Y_GAIN_FULL 12
-#define Y_GAIN_MIN_X256 320 /* 1.25x */
-#define Y_GAIN_MAX_X256 384 /* 1.5x */
+#define Y_GAIN_MIN_X256 384 /* 1.5x, also for slow/fine movement */
+#define Y_GAIN_MAX_X256 448 /* 1.75x */
 
 /* Diagonal correction: x -= last_y * DIAG_NUM / DIAG_DEN when the
  * previous report was Y-dominant. */
@@ -76,7 +76,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define ACCEL_GAIN_HIGH_X256 256 /* 1.0x */
 
 /* Scroll mode vertical gain. */
-#define SCROLL_Y_GAIN_X256 256 /* 1.0x */
+#define SCROLL_Y_GAIN_X256 320 /* 1.25x */
 
 struct trackball_comp_state {
     int32_t last_y;
