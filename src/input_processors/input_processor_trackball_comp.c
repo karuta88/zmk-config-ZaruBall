@@ -71,9 +71,9 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define ACCEL_V_LOW 1
 #define ACCEL_V_MID 6
 #define ACCEL_V_HIGH 20
-#define ACCEL_GAIN_LOW_X256 288  /* 1.125x */
+#define ACCEL_GAIN_LOW_X256 256  /* 1.0x: compression curve off for now (2026-12-14) */
 #define ACCEL_GAIN_MID_X256 256  /* 1.0x */
-#define ACCEL_GAIN_HIGH_X256 224 /* 0.875x */
+#define ACCEL_GAIN_HIGH_X256 256 /* 1.0x */
 
 /* Scroll mode vertical gain. */
 #define SCROLL_Y_GAIN_X256 256 /* 1.0x */
