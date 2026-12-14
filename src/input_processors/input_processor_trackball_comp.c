@@ -23,32 +23,33 @@
  *    report instead of being truncated downstream, which evens out
  *    large flicks. Counts the sensor itself drops cannot be recovered.
  *
- * 5. Gap fill (Y only, cursor mode): with the cover, slow vertical rolls
- *    stick for 0.3-0.5 s and then slip, so the cursor stops and jumps.
- *    The smoothing above only spans a few milliseconds and cannot bridge
- *    that. Instead, Y output goes into a "bank" that is released with a
- *    time constant chosen from the average Y speed: FILL_TAU_SLOW_MS when
- *    moving slowly (where the stick-slip shows), near zero when moving
- *    fast. A slip is then spread into the following stick, turning
- *    stop-jump-stop into slower-faster motion. Total movement is kept.
- *    The bank is capped (small from rest, larger mid-movement) so a flick
- *    from rest is delayed by at most FILL_BANK_MAX counts. Held counts
- *    are dropped on a direction change so the cursor turns at once.
- *    Cost: when moving slowly, the cursor trails the ball and settles
- *    ~0.2 s after the ball stops. Raise FILL_TAU_SLOW_MS for smoother but
- *    draggier motion, lower it for the opposite.
+ * 5. Slip limiter (Y only, cursor mode): with the cover, slow vertical
+ *    rolls stick for 0.3-0.5 s and then slip, so the cursor stops and
+ *    jumps. The smoothing above only spans a few milliseconds and cannot
+ *    bridge that. Once a stick has been seen mid-movement (Y silent for
+ *    FILL_STALL_MS..FILL_REST_MS, then the same direction again), Y output
+ *    is speed-limited: it goes into a bank released at about the average
+ *    hand speed plus bank/FILL_CATCHUP_MS, so a slip is spread into the
+ *    following stick instead of jumping. Total movement is kept.
+ *    Starting from rest and continuous movement (no stick for
+ *    FILL_CONTINUOUS_MS) are not limited, so flicks are not delayed;
+ *    the first slip after rest therefore still jumps. Set
+ *    FILL_LIMIT_FROM_REST to 1 to soften it too, at the cost of delaying
+ *    short flicks from rest by roughly FILL_CATCHUP_REST_MS.
+ *    Held counts are dropped on a direction change so the cursor turns
+ *    at once. Cost: during stick-slip the cursor trails the ball and
+ *    settles a little after the ball stops. Raise FILL_CATCHUP_MS (or
+ *    lower FILL_RATE_MULT_X16) for smaller jumps but more trailing.
  *    Releases between sensor reports are driven by a timer that injects
  *    marker events (FILL_TICK_CODE) through the input device; they pass
  *    the transform/scaler untouched and are turned into Y movement here,
  *    so all state stays on the input thread.
- *    FILL_LEAD_MAX > 0 additionally keeps moving ahead of the sensor while
- *    Y is silent (overshoots when stopping; off by default).
  *    Set GAP_FILL_ENABLE to 0 to compare against the old behaviour.
  *
  * Scroll mode (param1 = 1, placed before the scroll mapper): constant
  * vertical gain plus smoothing only. No diagonal correction (that would
  * fight the axis lock) and no report cap (wheel units are small).
- * Gap fill is off in scroll mode.
+ * The slip limiter is off in scroll mode.
  *
  * Tuning constants are grouped at the top on purpose: adjust, rebuild,
  * compare.
@@ -102,39 +103,39 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 /* Scroll mode vertical gain. */
 #define SCROLL_Y_GAIN_X256 320 /* 1.25x */
 
-/* Gap fill (see 5. above). Units are output counts (what the host sees). */
+/* Slip limiter (see 5. above). Units are output counts (what the host sees). */
 #ifndef GAP_FILL_ENABLE
 #define GAP_FILL_ENABLE 1
 #endif
-#define FILL_TICK_MS 8            /* injected report period, ~BLE interval */
-#ifndef FILL_VEL_WINDOW_MS
-#define FILL_VEL_WINDOW_MS 200    /* average Y speed window */
+#define FILL_TICK_MS 8            /* release period between reports, ~BLE interval */
+#ifndef FILL_STALL_MS
+#define FILL_STALL_MS 40          /* Y silent at least this long = a stick */
 #endif
-#ifndef FILL_TAU_SLOW_MS
-#define FILL_TAU_SLOW_MS 100      /* release time constant when moving slowly */
+#define FILL_REST_MS 800          /* ... longer than this = starting from rest */
+#ifndef FILL_CONTINUOUS_MS
+#define FILL_CONTINUOUS_MS 150    /* moving this long without a stick = unlimit */
 #endif
-#ifndef FILL_TAU_FAST_MS
-#define FILL_TAU_FAST_MS 4        /* ... when moving fast (effectively no delay) */
+#ifndef FILL_AVG_WINDOW_MS
+#define FILL_AVG_WINDOW_MS 600    /* hand speed averaging window (sticks included) */
 #endif
-#ifndef FILL_V_SLOW_Q12
-#define FILL_V_SLOW_Q12 1229      /* 0.3 counts/ms: at or below, TAU_SLOW */
+#ifndef FILL_RATE_MULT_X16
+#define FILL_RATE_MULT_X16 16     /* release at 1.0x the average speed ... */
 #endif
-#ifndef FILL_V_FAST_Q12
-#define FILL_V_FAST_Q12 4096      /* 1.0 counts/ms: at or above, TAU_FAST */
+#ifndef FILL_CATCHUP_MS
+#define FILL_CATCHUP_MS 500       /* ... plus bank/500ms, so nothing trails long */
 #endif
+#ifndef FILL_LIMIT_FROM_REST
+#define FILL_LIMIT_FROM_REST 0    /* 1: also soften the first slip after rest */
+#endif
+#ifndef FILL_CATCHUP_REST_MS
+#define FILL_CATCHUP_REST_MS 60   /* ... released over ~this (delays flicks a bit) */
+#endif
+#define FILL_RATE_MIN_Q12 410     /* never slower than 0.1 counts/ms */
 #ifndef FILL_BANK_MAX
-#define FILL_BANK_MAX 32          /* hold back at most this from rest ... */
+#define FILL_BANK_MAX 256         /* never hold back more than this */
 #endif
-#ifndef FILL_BANK_MAX_ONGOING
-#define FILL_BANK_MAX_ONGOING 128 /* ... or this mid-movement (slip after stick) */
-#endif
-#define FILL_ONGOING_MS 600       /* same-direction Y within this = mid-movement */
+#define FILL_UNLIMIT_TAU_MS 40    /* leaving the limiter: drain held counts over ~this */
 #define FILL_REVERSE_MIN 2        /* opposite report this big = direction change */
-#define FILL_STALE_MS 1000        /* held counts older than this are dropped */
-#ifndef FILL_LEAD_MAX
-#define FILL_LEAD_MAX 0           /* counts allowed ahead of the sensor (0 = off) */
-#endif
-#define FILL_LEAD_START_MS 24     /* Y silent this long before leading */
 #define FILL_TICK_CODE INPUT_REL_MISC
 
 struct trackball_comp_state {
@@ -160,18 +161,18 @@ struct trackball_comp_state {
     int32_t accel_rem_y;
     int64_t last_x_time;
     int64_t last_y_time;
-    /* gap fill */
+    /* slip limiter */
     const struct device *src_dev;
     struct k_work_delayable fill_work;
     int64_t fill_last_real_ms;
     int64_t fill_last_emit_ms;
-    int32_t fill_vel_q12;  /* average Y speed, counts/ms * 4096 */
-    int32_t fill_bank;     /* real counts received but not sent yet */
+    int64_t fill_run_start_ms; /* start of the current stick-free run */
+    int32_t fill_avg_q12;      /* average hand speed, counts/ms * 4096 */
+    int32_t fill_bank;         /* real counts received but not sent yet */
     int32_t fill_rem_q12;
-    int32_t fill_lead;     /* counts sent ahead of the sensor */
-    int32_t fill_lead_rem_q12;
-    int32_t fill_bank_max; /* FILL_BANK_MAX or FILL_BANK_MAX_ONGOING */
-    int32_t fill_dir;      /* sign of the last real Y report */
+    int32_t fill_dir;          /* direction of the current movement */
+    bool fill_limited;
+    bool fill_fresh;           /* no stick seen yet in this movement */
 };
 
 
@@ -266,91 +267,62 @@ static int32_t apply_accel(int32_t value, int32_t *remainder) {
 #if GAP_FILL_ENABLE
 static inline int32_t sign32(int32_t v) { return (v > 0) - (v < 0); }
 
-/* Average speed, faded linearly to 0 over a window of silence. */
-static int32_t fill_vel_now(const struct trackball_comp_state *comp, int64_t now) {
+/* Average hand speed, faded linearly over a window of silence. */
+static int32_t fill_avg_now(const struct trackball_comp_state *comp, int64_t now) {
     int64_t gap = now - comp->fill_last_real_ms;
-    if (gap >= FILL_VEL_WINDOW_MS) {
+    if (gap >= FILL_AVG_WINDOW_MS) {
         return 0;
     }
-    return (int32_t)((int64_t)comp->fill_vel_q12 * (FILL_VEL_WINDOW_MS - gap) /
-                     FILL_VEL_WINDOW_MS);
+    return (int32_t)((int64_t)comp->fill_avg_q12 * (FILL_AVG_WINDOW_MS - gap) /
+                     FILL_AVG_WINDOW_MS);
 }
 
-/* Release time constant: long when the hand moves slowly (where the
- * stick-slip shows), near zero for fast moves so flicks are not delayed. */
-static int32_t fill_tau_ms(int32_t vel_q12) {
-    int32_t v = abs(vel_q12);
-    if (v <= FILL_V_SLOW_Q12) {
-        return FILL_TAU_SLOW_MS;
-    }
-    if (v >= FILL_V_FAST_Q12) {
-        return FILL_TAU_FAST_MS;
-    }
-    return FILL_TAU_SLOW_MS - (FILL_TAU_SLOW_MS - FILL_TAU_FAST_MS) * (v - FILL_V_SLOW_Q12) /
-                                  (FILL_V_FAST_Q12 - FILL_V_SLOW_Q12);
-}
-
-/* Release part of the bank: bank * step / tau, remainder carried. On
- * ticks at least one count goes out so the tail always finishes. */
+/* Release part of the bank. Limited: about the average hand speed plus
+ * bank/FILL_CATCHUP_MS. Not limited (left over after unlimiting): drain
+ * over ~FILL_UNLIMIT_TAU_MS. On ticks at least one count goes out so the
+ * tail always finishes. Anything above FILL_BANK_MAX goes out at once. */
 static int32_t fill_release(struct trackball_comp_state *comp, int64_t now, bool tick) {
     int32_t step = (int32_t)CLAMP(now - comp->fill_last_emit_ms, 0, 2 * FILL_TICK_MS);
     comp->fill_last_emit_ms = now;
-    if (comp->fill_bank == 0) {
+    int32_t held = abs(comp->fill_bank);
+    if (held == 0) {
         comp->fill_rem_q12 = 0;
         return 0;
     }
-    int32_t tau = fill_tau_ms(fill_vel_now(comp, now));
-    int64_t scaled = (int64_t)comp->fill_bank * 4096 * step / tau + comp->fill_rem_q12;
-    int32_t e = (int32_t)(scaled / 4096);
-    comp->fill_rem_q12 = (int32_t)(scaled - (int64_t)e * 4096);
+
+    int64_t rate_q12; /* counts/ms * 4096 */
+    if (comp->fill_limited) {
+        int64_t base = (int64_t)abs(fill_avg_now(comp, now)) * FILL_RATE_MULT_X16 / 16;
+        int32_t catchup = comp->fill_fresh ? FILL_CATCHUP_REST_MS : FILL_CATCHUP_MS;
+        rate_q12 = MAX(base, FILL_RATE_MIN_Q12) + (int64_t)held * 4096 / catchup;
+    } else {
+        rate_q12 = (int64_t)held * 4096 / FILL_UNLIMIT_TAU_MS;
+    }
+    int64_t amount_q12 = rate_q12 * step + comp->fill_rem_q12;
+    int32_t e = (int32_t)(amount_q12 / 4096);
+    comp->fill_rem_q12 = (int32_t)(amount_q12 - (int64_t)e * 4096);
+
     if (e == 0 && tick) {
-        e = sign32(comp->fill_bank);
+        e = 1;
     }
-    /* Cap what is held back. From rest the cap is small, so a fast move
-     * is not delayed while the speed estimate still reads slow. */
-    if (abs(comp->fill_bank - e) > comp->fill_bank_max) {
-        e = comp->fill_bank - comp->fill_bank_max * sign32(comp->fill_bank);
+    if (held - e > FILL_BANK_MAX) {
+        e = held - FILL_BANK_MAX;
     }
-    if (abs(e) >= abs(comp->fill_bank)) {
-        e = comp->fill_bank;
+    if (e >= held) {
+        e = held;
         comp->fill_rem_q12 = 0;
     }
+    e *= sign32(comp->fill_bank);
     comp->fill_bank -= e;
     return e;
 }
 
-/* Optional lead: while Y is silent and nothing is held back, keep going
- * at the faded average speed, up to FILL_LEAD_MAX counts. */
-static int32_t fill_lead(struct trackball_comp_state *comp, int64_t now, int32_t step) {
-#if FILL_LEAD_MAX > 0
-    if (comp->fill_bank != 0 || now - comp->fill_last_real_ms < FILL_LEAD_START_MS) {
-        return 0;
-    }
-    int32_t vel = fill_vel_now(comp, now);
-    int32_t room = FILL_LEAD_MAX - abs(comp->fill_lead);
-    if (room <= 0 || vel == 0) {
-        return 0;
-    }
-    int32_t scaled = vel * step + comp->fill_lead_rem_q12;
-    int32_t f = scaled / 4096;
-    comp->fill_lead_rem_q12 = scaled - f * 4096;
-    if (abs(f) > room) {
-        f = room * sign32(f);
-    }
-    comp->fill_lead += f;
-    return f;
-#else
-    return 0;
-#endif
-}
-
 static void fill_reset(struct trackball_comp_state *comp) {
     k_work_cancel_delayable(&comp->fill_work);
-    comp->fill_vel_q12 = 0;
+    comp->fill_avg_q12 = 0;
     comp->fill_bank = 0;
     comp->fill_rem_q12 = 0;
-    comp->fill_lead = 0;
-    comp->fill_lead_rem_q12 = 0;
+    comp->fill_limited = false;
 }
 
 static void fill_work_handler(struct k_work *work) {
@@ -365,18 +337,8 @@ static void fill_work_handler(struct k_work *work) {
     }
 }
 
-static bool fill_needs_tick(const struct trackball_comp_state *comp, int64_t now) {
-    if (comp->fill_bank != 0) {
-        return true;
-    }
-#if FILL_LEAD_MAX > 0
-    return abs(comp->fill_lead) < FILL_LEAD_MAX && fill_vel_now(comp, now) != 0;
-#else
-    return false;
-#endif
-}
-
-/* Real Y output in cursor mode: bank it and release what is due. */
+/* Real Y output in cursor mode: track the movement, decide whether to
+ * limit, and return what to send now. */
 static int32_t fill_on_real_y(struct trackball_comp_state *comp, const struct device *src,
                               int32_t out) {
     int64_t now = k_uptime_get();
@@ -384,68 +346,70 @@ static int32_t fill_on_real_y(struct trackball_comp_state *comp, const struct de
 
     comp->src_dev = src;
 
-    /* v = v * (1 - dt/window) + out/window: average speed over the
-     * window, stick periods included, which tracks the hand speed. */
-    if (gap >= FILL_VEL_WINDOW_MS) {
-        comp->fill_vel_q12 = 0;
+    /* avg = avg * (1 - dt/window) + out/window: hand speed averaged over
+     * the window, sticks included. */
+    if (gap >= FILL_AVG_WINDOW_MS) {
+        comp->fill_avg_q12 = 0;
     } else {
-        comp->fill_vel_q12 = (int32_t)((int64_t)comp->fill_vel_q12 *
-                                       (FILL_VEL_WINDOW_MS - gap) / FILL_VEL_WINDOW_MS);
+        comp->fill_avg_q12 = (int32_t)((int64_t)comp->fill_avg_q12 *
+                                       (FILL_AVG_WINDOW_MS - gap) / FILL_AVG_WINDOW_MS);
     }
-    comp->fill_vel_q12 += out * 4096 / FILL_VEL_WINDOW_MS;
+    comp->fill_avg_q12 += out * 4096 / FILL_AVG_WINDOW_MS;
 
-    /* Direction change or stale state: drop what is held so the cursor
-     * turns at once. */
-    bool reversed = abs(out) >= FILL_REVERSE_MIN &&
-                    ((comp->fill_bank != 0 && sign32(out) != sign32(comp->fill_bank)) ||
-                     (comp->fill_lead != 0 && sign32(out) != sign32(comp->fill_lead)));
-    if (reversed || gap > FILL_STALE_MS) {
-        comp->fill_bank = 0;
-        comp->fill_rem_q12 = 0;
-        comp->fill_lead = 0;
-        comp->fill_lead_rem_q12 = 0;
-        comp->fill_last_emit_ms = now;
-    }
-
-    /* A slip after a stick comes mid-movement (same direction, recent);
-     * a flick usually starts from rest. Only the former gets the big cap. */
     if (out != 0) {
-        bool ongoing = gap < FILL_ONGOING_MS && sign32(out) == comp->fill_dir;
-        comp->fill_bank_max = ongoing ? FILL_BANK_MAX_ONGOING : FILL_BANK_MAX;
-        comp->fill_dir = sign32(out);
+        bool reversed = abs(out) >= FILL_REVERSE_MIN && comp->fill_dir != 0 &&
+                        sign32(out) != comp->fill_dir;
+        if (reversed || gap >= FILL_REST_MS || comp->fill_dir == 0) {
+            /* Fresh movement: drop what is held so the cursor turns at
+             * once, and do not limit (flicks from rest stay instant). */
+            comp->fill_bank = 0;
+            comp->fill_rem_q12 = 0;
+            comp->fill_limited = FILL_LIMIT_FROM_REST;
+            comp->fill_fresh = true;
+            comp->fill_run_start_ms = now;
+            comp->fill_dir = sign32(out);
+        } else if (gap >= FILL_STALL_MS) {
+            /* Same direction again after a stick: from here on, limit. */
+            comp->fill_limited = true;
+            comp->fill_fresh = false;
+            comp->fill_run_start_ms = now;
+        } else if (comp->fill_limited && now - comp->fill_run_start_ms >= FILL_CONTINUOUS_MS) {
+            /* Moving steadily without sticking: stop limiting. */
+            comp->fill_limited = false;
+        }
     }
-
-    /* Counts already sent ahead are taken out of this report first. */
-    if (comp->fill_lead != 0 && out != 0 && sign32(out) == sign32(comp->fill_lead)) {
-        int32_t pay = MIN(abs(out), abs(comp->fill_lead)) * sign32(out);
-        out -= pay;
-        comp->fill_lead -= pay;
-    }
-
-    comp->fill_bank += out;
     comp->fill_last_real_ms = now;
-    int32_t e = fill_release(comp, now, false);
-    if (fill_needs_tick(comp, now)) {
+
+    if (comp->fill_bank == 0) {
+        comp->fill_last_emit_ms = now;
+        comp->fill_rem_q12 = 0;
+    }
+    int32_t e;
+    if (comp->fill_limited) {
+        comp->fill_bank += out;
+        e = fill_release(comp, now, false);
+    } else {
+        /* New counts go straight out; only a leftover bank drains. */
+        e = out + fill_release(comp, now, false);
+    }
+    if (comp->fill_bank != 0) {
         k_work_reschedule(&comp->fill_work, K_MSEC(FILL_TICK_MS));
     }
     return e;
 }
 
-/* Injected marker: release held counts, or lead while Y is silent. */
+/* Injected marker: release held counts between sensor reports. */
 static int fill_on_tick(struct trackball_comp_state *comp, struct input_event *event) {
-    int64_t now = k_uptime_get();
-    int32_t step = (int32_t)CLAMP(now - comp->fill_last_emit_ms, 0, 2 * FILL_TICK_MS);
-    int32_t amount = fill_release(comp, now, true);
-    amount += fill_lead(comp, now, step);
+    int32_t e = fill_release(comp, k_uptime_get(), true);
 
-    if (fill_needs_tick(comp, now)) {
+    if (comp->fill_bank != 0) {
         k_work_reschedule(&comp->fill_work, K_MSEC(FILL_TICK_MS));
     }
-    if (amount == 0) {
+    if (e == 0) {
         return ZMK_INPUT_PROC_STOP;
     }
     event->code = INPUT_REL_Y;
-    event->value = amount;
+    event->value = e;
     event->sync = 1;
     return ZMK_INPUT_PROC_CONTINUE;
 }
