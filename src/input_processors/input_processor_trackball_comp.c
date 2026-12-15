@@ -50,8 +50,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  * to Y_GAIN_MAX_X256/256 at |y| >= Y_GAIN_FULL. */
 #define Y_GAIN_START 2
 #define Y_GAIN_FULL 12
-#define Y_GAIN_MIN_X256 384 /* 1.5x, also for slow/fine movement */
-#define Y_GAIN_MAX_X256 448 /* 1.75x */
+#define Y_GAIN_MIN_X256 256 /* 1.0x: Crepolimate fixed the friction, no boost needed */
+#define Y_GAIN_MAX_X256 256 /* 1.0x: unity gain, user preference 2026-12-15 */
 
 /* Diagonal correction: x -= last_y * DIAG_NUM / DIAG_DEN when the
  * previous report was Y-dominant. */
@@ -60,7 +60,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define DIAG_CORRECTION_SIGN 1
 
 /* Per-report cap per axis; excess carries into the next report. */
-#define REPORT_CAP 60
+#define REPORT_CAP 40
 
 /* Dynamic-range compression curve (cursor mode): gain falls smoothly
  * with per-report magnitude, lifting small movements a little and
@@ -71,12 +71,12 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define ACCEL_V_LOW 1
 #define ACCEL_V_MID 6
 #define ACCEL_V_HIGH 20
-#define ACCEL_GAIN_LOW_X256 320  /* 1.25x */
+#define ACCEL_GAIN_LOW_X256 256  /* 1.0x: compression curve off for now (2026-12-14) */
 #define ACCEL_GAIN_MID_X256 256  /* 1.0x */
-#define ACCEL_GAIN_HIGH_X256 192 /* 0.75x */
+#define ACCEL_GAIN_HIGH_X256 256 /* 1.0x */
 
 /* Scroll mode vertical gain. */
-#define SCROLL_Y_GAIN_X256 320 /* 1.25x */
+#define SCROLL_Y_GAIN_X256 256 /* 1.0x */
 
 struct trackball_comp_state {
     int32_t last_y;
@@ -204,6 +204,13 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
 
     switch (event->code) {
     case INPUT_REL_X: {
+        if (k_uptime_get() - comp->last_x_time > 50) {
+            /* Drop stale carry-over after a stall (e.g. BLE hiccup) so a
+             * queued burst cannot fling the cursor to the screen edge. */
+            comp->carry_x = 0;
+            comp->accel_rem_x = 0;
+            comp->last_y = 0;
+        }
         int32_t x = event->value;
         if (!scroll_mode && abs(comp->last_y) > abs(x)) {
             x -= DIAG_CORRECTION_SIGN * comp->last_y * DIAG_NUM / DIAG_DEN;
@@ -216,6 +223,11 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
         break;
     }
     case INPUT_REL_Y: {
+        if (k_uptime_get() - comp->last_y_time > 50) {
+            comp->carry_y = 0;
+            comp->accel_rem_y = 0;
+            comp->y_remainder = 0;
+        }
         int32_t y = apply_y_gain(comp, event->value, scroll_mode);
         comp->last_y = y;
         int32_t smoothed_y = smooth(y, &comp->prev_y, &comp->prev2_y, &comp->prev3_y, &comp->prev4_y, &comp->prev5_y, &comp->prev6_y,

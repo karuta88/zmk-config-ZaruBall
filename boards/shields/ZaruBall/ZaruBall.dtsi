@@ -208,10 +208,9 @@
         reg = <0>;
         spi-max-frequency = <2000000>;
         irq-gpios = <&gpio1 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
-        // CPI 2000 with an 11/20 scaler in the keymap keeps the same
-        // cursor speed as CPI 1100 while giving finer counts per report,
-        // which reduces visible stepping at slow speeds. Vertical
-        // weakness from the cover is compensated by trackball_comp.
+        // CPI 2000 with an 11/20 scaler keeps the original cursor speed
+        // with finer counts. CPI 1100 was tried 2026-12-14 and tracking
+        // got worse even when pushing the ball toward the sensor.
         cpi = <2000>;
         evt-type = <INPUT_EV_REL>;
         x-input-code = <INPUT_REL_X>;
