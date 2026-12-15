@@ -62,7 +62,7 @@
 
     input-processors = <
                          &zip_xy_transform (INPUT_TRANSFORM_XY_SWAP | INPUT_TRANSFORM_Y_INVERT | INPUT_TRANSFORM_X_INVERT)
-                         &zip_xy_scaler 6 20
+                         &zip_xy_scaler 3 10
                          &trackball_comp 0 0
                          &aml_temp_layer MOUSE 100000
     >;
