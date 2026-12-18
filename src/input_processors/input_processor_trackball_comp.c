@@ -50,8 +50,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  * to Y_GAIN_MAX_X256/256 at |y| >= Y_GAIN_FULL. */
 #define Y_GAIN_START 2
 #define Y_GAIN_FULL 12
-#define Y_GAIN_MIN_X256 256 /* 1.0x: Crepolimate fixed the friction, no boost needed */
-#define Y_GAIN_MAX_X256 256 /* 1.0x: unity gain, user preference 2026-12-15 */
+#define Y_GAIN_MIN_X256 288 /* 1.125x */
+#define Y_GAIN_MAX_X256 320 /* 1.25x */
 
 /* Diagonal correction: x -= last_y * DIAG_NUM / DIAG_DEN when the
  * previous report was Y-dominant. */
