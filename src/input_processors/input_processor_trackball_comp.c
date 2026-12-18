@@ -79,8 +79,9 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define SCROLL_Y_GAIN_X256 256 /* 1.0x */
 
 struct trackball_comp_state {
-    int32_t last_y;
-    int32_t y_remainder; /* fixed point, 1/256 count */
+    int32_t last_raw_y; /* pre-gain cursor Y, for diagonal correction */
+    int32_t cursor_y_remainder; /* fixed point, 1/256 count */
+    int32_t scroll_y_remainder; /* kept separate so modes cannot leak into each other */
     int32_t carry_x;
     int32_t carry_y;
     int32_t prev_x;
@@ -133,9 +134,10 @@ static int32_t apply_y_gain(struct trackball_comp_state *comp, int32_t y, bool s
                               (Y_GAIN_FULL - Y_GAIN_START);
     }
 
-    int32_t scaled = y * gain_x256 + comp->y_remainder;
+    int32_t *remainder = scroll_mode ? &comp->scroll_y_remainder : &comp->cursor_y_remainder;
+    int32_t scaled = y * gain_x256 + *remainder;
     int32_t result = scaled / 256;
-    comp->y_remainder = scaled - result * 256;
+    *remainder = scaled - result * 256;
     return result;
 }
 
@@ -209,11 +211,11 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
              * queued burst cannot fling the cursor to the screen edge. */
             comp->carry_x = 0;
             comp->accel_rem_x = 0;
-            comp->last_y = 0;
+            comp->last_raw_y = 0;
         }
         int32_t x = event->value;
-        if (!scroll_mode && abs(comp->last_y) > abs(x)) {
-            x -= DIAG_CORRECTION_SIGN * comp->last_y * DIAG_NUM / DIAG_DEN;
+        if (!scroll_mode && abs(comp->last_raw_y) > abs(x)) {
+            x -= DIAG_CORRECTION_SIGN * comp->last_raw_y * DIAG_NUM / DIAG_DEN;
         }
         int32_t smoothed_x = smooth(x, &comp->prev_x, &comp->prev2_x, &comp->prev3_x, &comp->prev4_x, &comp->prev5_x, &comp->prev6_x,
                    &comp->smooth_rem_x, &comp->last_x_time);
@@ -226,10 +228,12 @@ static int trackball_comp_handle_event(const struct device *dev, struct input_ev
         if (k_uptime_get() - comp->last_y_time > 50) {
             comp->carry_y = 0;
             comp->accel_rem_y = 0;
-            comp->y_remainder = 0;
+            comp->cursor_y_remainder = 0;
+            comp->scroll_y_remainder = 0;
         }
-        int32_t y = apply_y_gain(comp, event->value, scroll_mode);
-        comp->last_y = y;
+        int32_t raw_y = event->value;
+        int32_t y = apply_y_gain(comp, raw_y, scroll_mode);
+        comp->last_raw_y = scroll_mode ? 0 : raw_y;
         int32_t smoothed_y = smooth(y, &comp->prev_y, &comp->prev2_y, &comp->prev3_y, &comp->prev4_y, &comp->prev5_y, &comp->prev6_y,
                    &comp->smooth_rem_y, &comp->last_y_time);
         event->value = scroll_mode ? smoothed_y
